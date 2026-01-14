@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>האקתון עירוני אשדוד - מערכת ניהול דינמית</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        @keyframes slideIn {
+            from { transform: translateX(50px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+        .animate-slideIn { animation: slideIn 0.4s ease-out; }
+        .animate-pulse { animation: pulse 2s ease-in-out infinite; }
+        .animate-spin { animation: spin 1s linear infinite; }
+
+        body { font-family: 'Arial', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        
+        .progress-bar { transition: width 1s ease-out; }
+
+        .dark-mode {
+            background: linear-gradient(to bottom right, #1a202c, #2d3748, #1a202c);
+        }
+
+        .dark-mode .bg-white { background-color: #2d3748 !important; }
+        .dark-mode .text-gray-800 { color: #e2e8f0 !important; }
+        .dark-mode .text-gray-600 { color: #cbd5e0 !important; }
+        .dark-mode .text-gray-700 { color: #e2e8f0 !important; }
+        .dark-mode .bg-gray-50 { background-color: #374151 !important; }
+        .dark-mode .bg-blue-50 { background-color: #1e3a5f !important; }
+        .dark-mode .bg-green-50 { background-color: #1e4d3f !important; }
+
+        .print-hide { display: block; }
+        @media print {
+            .print-hide { display: none !important; }
+            body { background: white !important; }
+        }
+
+        .countdown-timer { font-variant-numeric: tabular-nums; }
+        .notification-badge { animation: pulse 2s ease-in-out infinite; }
+        
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3B82F6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+
+        .error-banner {
+            background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // ============================================
+        // CONFIGURATION - שני כאן את ה-Google Sheet ID
+        // ============================================
+        const GOOGLE_SHEET_CONFIG = {
+            // שני את זה ל-ID של ה-Google Sheet שלך
+            // תמצאי את זה ב-URL: https://docs.google.com/spreadsheets/d/[THIS_IS_THE_ID]/edit
+            SHEET_ID: '1wMIoMJTOX_-wRl9fmHQU0P4oL-wfiTjsfKyO9H8DDUE',
+            
+            // שמות הגיליונות (Tabs) ב-Google Sheet
+            SHEETS: {
+                PHASES: 'Phases',
+                TASKS: 'Tasks',
+                UPDATES: 'Updates',
+                SCHOOLS: 'Schools'
+            }
+        };
+
+        // Icons (same as before)
+        const Calendar = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+        );
+
+        const Users = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+        );
+
+        const Lightbulb = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="9" y1="18" x2="15" y2="18"></line>
+                <line x1="10" y1="22" x2="14" y2="22"></line>
+                <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+            </svg>
+        );
+
+        const Rocket = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
+                <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
+                <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path>
+                <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path>
+            </svg>
+        );
+
+        const Target = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="6"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+            </svg>
+        );
+
+        const BookOpen = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+        );
+
+        const Moon = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+        );
+
+        const Sun = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+        );
+
+        const Bell = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+        );
+
+        const RefreshCw = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+        );
+
+        const AlertCircle = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+        );
+
+        const CheckCircle = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+        );
+
+        const Clock = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+        );
+
+        const Edit = ({ size = 24, color = "currentColor" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+        );
+
+        // Main Component
+        const AshdodHackathonGanttV3 = () => {
+            const [selectedPhase, setSelectedPhase] = useState(null);
+            const [hoveredTask, setHoveredTask] = useState(null);
+            const [darkMode, setDarkMode] = useState(false);
+            const [showUpdates, setShowUpdates] = useState(false);
+            
+            // Data states
+            const [phases, setPhases] = useState([]);
+            const [updates, setUpdates] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [error, setError] = useState(null);
+            const [lastUpdate, setLastUpdate] = useState(null);
+
+            // Check if Google Sheet is configured
+            const isConfigured = GOOGLE_SHEET_CONFIG.SHEET_ID !== 'YOUR_SHEET_ID_HERE';
+
+            // Load data from Google Sheets
+            const loadData = async () => {
+                if (!isConfigured) {
+                    setError('נא להגדיר את Google Sheet ID בתחילת הקובץ');
+                    setLoading(false);
+                    return;
+                }
+
+                setLoading(true);
+                setError(null);
+
+                try {
+                    // Load phases from Google Sheets
+                    const phasesUrl = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_CONFIG.SHEET_ID}/gviz/tq?tqx=out:json&sheet=${GOOGLE_SHEET_CONFIG.SHEETS.PHASES}`;
+                    
+                    const response = await fetch(phasesUrl);
+                    const text = await response.text();
+                    
+                    // Parse Google Sheets JSON response
+                    const jsonData = JSON.parse(text.substring(47).slice(0, -2));
+                    const rows = jsonData.table.rows;
+
+                    // Transform data
+                    const loadedPhases = rows.slice(1).map((row, index) => {
+                        const cells = row.c;
+                        return {
+                            id: index + 1,
+                            name: cells[0]?.v || '',
+                            dates: cells[1]?.v || '',
+                            duration: cells[2]?.v || '',
+                            progress: parseInt(cells[3]?.v || 0),
+                            status: cells[4]?.v || 'not_started',
+                            color: cells[5]?.v || '#3B82F6',
+                            participants: cells[6]?.v || '',
+                            participantCount: parseInt(cells[7]?.v || 0),
+                            outcome: cells[8]?.v || '',
+                            icon: getIconByName(cells[9]?.v || 'Target'),
+                            schools: cells[10]?.v ? cells[10].v.split(',').map(s => s.trim()) : [],
+                            tasks: [] // Will be loaded separately if needed
+                        };
+                    });
+
+                    setPhases(loadedPhases);
+                    setLastUpdate(new Date());
+                    setLoading(false);
+
+                } catch (err) {
+                    console.error('Error loading data:', err);
+                    setError('שגיאה בטעינת הנתונים. בדקי את ה-Google Sheet ID וההרשאות.');
+                    setLoading(false);
+                    
+                    // Fallback to demo data
+                    loadDemoData();
+                }
+            };
+
+            // Helper function to get icon component by name
+            const getIconByName = (iconName) => {
+                const icons = { Target, Lightbulb, BookOpen, Users, Rocket };
+                return icons[iconName] || Target;
+            };
+
+            // Load demo data if Google Sheets fails
+            const loadDemoData = () => {
+                setPhases([
+                    {
+                        id: 1,
+                        name: "מילוי טבלת צרכים עירוניים",
+                        dates: "15 ינואר - 5 פברואר 2025",
+                        duration: "3 שבועות",
+                        progress: 75,
+                        status: "in_progress",
+                        color: "#3B82F6",
+                        icon: Target,
+                        participants: "כ-100 מורים משלוש הקבוצות",
+                        participantCount: 98,
+                        outcome: "בסיס נתונים מלא של צרכים עירוניים",
+                        schools: ["אלון", "רמז", "ביאליק", "+51 נוספים"],
+                        tasks: []
+                    }
+                ]);
+                setUpdates([
+                    {
+                        id: 1,
+                        date: "2025-01-13",
+                        title: "השקת מערכת ניהול דינמית",
+                        content: "המערכת מחוברת ל-Google Sheets לעדכונים בזמן אמת",
+                        type: "system",
+                        icon: Rocket
+                    }
+                ]);
+            };
+
+            // Load data on mount
+            useEffect(() => {
+                loadData();
+                
+                // Auto-refresh every 30 seconds
+                const interval = setInterval(loadData, 30000);
+                return () => clearInterval(interval);
+            }, []);
+
+            // Calculate days remaining
+            const hackathonDate = new Date('2025-05-13');
+            const today = new Date();
+            const daysRemaining = Math.ceil((hackathonDate - today) / (1000 * 60 * 60 * 24));
+
+            const getStatusColor = (status) => {
+                switch(status) {
+                    case 'completed': return '#10B981';
+                    case 'in_progress': return '#F59E0B';
+                    case 'not_started': return '#9CA3AF';
+                    default: return '#9CA3AF';
+                }
+            };
+
+            const getStatusText = (status) => {
+                switch(status) {
+                    case 'completed': return 'הושלם';
+                    case 'in_progress': return 'בתהליך';
+                    case 'not_started': return 'טרם החל';
+                    default: return 'לא ידוע';
+                }
+            };
+
+            const getPhasePosition = (index) => {
+                const totalPhases = phases.length;
+                const width = 100 / totalPhases;
+                return {
+                    left: `${index * width}%`,
+                    width: `${width}%`
+                };
+            };
+
+            const totalProgress = phases.length > 0 
+                ? Math.round(phases.reduce((acc, phase) => acc + phase.progress, 0) / phases.length)
+                : 0;
+
+            // Loading state
+            if (loading) {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 flex items-center justify-center">
+                        <div className="text-center">
+                            <div className="loader mx-auto mb-4"></div>
+                            <p className="text-gray-600 text-lg">טוען נתונים מ-Google Sheets...</p>
+                        </div>
+                    </div>
+                );
+            }
+
+            // Error state with configuration instructions
+            if (error && !isConfigured) {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 p-8">
+                        <div className="max-w-3xl mx-auto">
+                            <div className="bg-white rounded-2xl shadow-2xl p-8">
+                                <div className="flex items-center gap-4 mb-6">
+                                    <AlertCircle size={48} color="#EF4444" />
+                                    <div>
+                                        <h1 className="text-3xl font-bold text-gray-800">נדרש הגדרה ראשונית</h1>
+                                        <p className="text-gray-600">כדי להפעיל את המערכת, צריך להגדיר את Google Sheet</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-blue-50 rounded-lg p-6 mb-6">
+                                    <h2 className="text-xl font-bold text-blue-900 mb-3">צעדים להפעלה:</h2>
+                                    <ol className="space-y-3 text-blue-800">
+                                        <li className="flex items-start gap-2">
+                                            <span className="font-bold">1.</span>
+                                            <span>פתחי את קובץ ה-HTML בעורך טקסט</span>
+                                        </li>
+                                        <li className="flex items-start gap-2">
+                                            <span className="font-bold">2.</span>
+                                            <span>חפשי את השורה: <code className="bg-blue-100 px-2 py-1 rounded">1wMIoMJTOX_-wRl9fmHQU0P4oL-wfiTjsfKyO9H8DDUE</code></span>
+                                        </li>
+                                        <li className="flex items-start gap-2">
+                                            <span className="font-bold">3.</span>
+                                            <span>החליפי את <code className="bg-blue-100 px-2 py-1 rounded">1wMIoMJTOX_-wRl9fmHQU0P4oL-wfiTjsfKyO9H8DDUE</code> ב-ID של ה-Google Sheet שלך</span>
+                                        </li>
+                                        <li className="flex items-start gap-2">
+                                            <span className="font-bold">4.</span>
+                                            <span>שמרי את הקובץ ורענני את הדף</span>
+                                        </li>
+                                    </ol>
+                                </div>
+
+                                <div className="bg-yellow-50 rounded-lg p-6">
+                                    <h3 className="font-bold text-yellow-900 mb-2">💡 איפה מוצאים את ה-Sheet ID?</h3>
+                                    <p className="text-yellow-800 mb-2">ב-URL של Google Sheet:</p>
+                                    <code className="block bg-yellow-100 p-3 rounded text-sm break-all">
+                                        https://docs.google.com/spreadsheets/d/<span className="font-bold text-red-600">[THIS_IS_THE_ID]</span>/edit
+                                    </code>
+                                </div>
+
+                                <button
+                                    onClick={loadData}
+                                    className="mt-6 w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition-colors"
+                                >
+                                    נסי שוב
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className={`min-h-screen p-4 md:p-8 transition-colors duration-300 ${
+                    darkMode ? 'dark-mode' : 'bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50'
+                }`}>
+                    <div className="max-w-7xl mx-auto">
+                        {/* Header with controls */}
+                        <div className="flex justify-between items-start mb-8 flex-wrap gap-4">
+                            <div className="flex-1">
+                                <div className="flex items-center gap-3 mb-2">
+                                    <h1 className="text-4xl md:text-5xl font-bold bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent">
+                                        האקתון עירוני אשדוד
+                                    </h1>
+                                    <span className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-bold flex items-center gap-1">
+                                        <CheckCircle size={14} />
+                                        חי
+                                    </span>
+                                </div>
+                                <p className={`text-lg md:text-xl mb-2 ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                                    מערכת ניהול דינמית עם עדכונים בזמן אמת
+                                </p>
+                                {lastUpdate && (
+                                    <p className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                        עודכן לאחרונה: {lastUpdate.toLocaleTimeString('he-IL')}
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Control buttons */}
+                            <div className="flex gap-2 print-hide">
+                                <button
+                                    onClick={loadData}
+                                    className={`p-3 rounded-lg transition-colors ${
+                                        darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-white hover:bg-gray-100'
+                                    } shadow-lg`}
+                                    title="רענן נתונים"
+                                >
+                                    <RefreshCw size={20} />
+                                </button>
+                                <button
+                                    onClick={() => setDarkMode(!darkMode)}
+                                    className={`p-3 rounded-lg transition-colors ${
+                                        darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-white hover:bg-gray-100'
+                                    } shadow-lg`}
+                                    title={darkMode ? "מצב בהיר" : "מצב כהה"}
+                                >
+                                    {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+                                </button>
+                                <button
+                                    onClick={() => setShowUpdates(!showUpdates)}
+                                    className={`p-3 rounded-lg transition-colors relative ${
+                                        darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-white hover:bg-gray-100'
+                                    } shadow-lg`}
+                                    title="עדכונים"
+                                >
+                                    <Bell size={20} />
+                                    {updates.length > 0 && (
+                                        <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full notification-badge"></span>
+                                    )}
+                                </button>
+                                <a
+                                    href={`https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_CONFIG.SHEET_ID}/edit`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`p-3 rounded-lg transition-colors ${
+                                        darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-white hover:bg-gray-100'
+                                    } shadow-lg`}
+                                    title="ערוך ב-Google Sheets"
+                                >
+                                    <Edit size={20} />
+                                </a>
+                            </div>
+                        </div>
+
+                        {/* Countdown timer */}
+                        <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-2xl shadow-xl p-6 mb-8`}>
+                            <div className="flex items-center justify-between flex-wrap gap-4">
+                                <div className="flex items-center gap-4">
+                                    <Clock size={32} color={daysRemaining < 30 ? '#EF4444' : '#10B981'} />
+                                    <div>
+                                        <div className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>זמן עד ההאקתון</div>
+                                        <div className={`text-3xl font-bold countdown-timer ${daysRemaining < 30 ? 'text-red-500' : 'text-green-500'}`}>
+                                            {daysRemaining} ימים
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="flex-1 max-w-md">
+                                    <div className="flex justify-between text-sm mb-2">
+                                        <span className={darkMode ? 'text-gray-400' : 'text-gray-600'}>התקדמות כוללת</span>
+                                        <span className="font-bold">{totalProgress}%</span>
+                                    </div>
+                                    <div className={`h-4 rounded-full overflow-hidden ${darkMode ? 'bg-gray-700' : 'bg-gray-200'}`}>
+                                        <div 
+                                            className="progress-bar h-full bg-gradient-to-r from-blue-500 via-purple-500 to-green-500"
+                                            style={{ width: `${totalProgress}%` }}
+                                        ></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Rest of the UI - Timeline and Phase cards */}
+                        {phases.length > 0 && (
+                            <>
+                                {/* Timeline Visual */}
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-2xl shadow-2xl p-8 mb-8`}>
+                                    <div className="relative h-32 mb-8">
+                                        <div className="absolute top-1/2 left-0 right-0 h-2 bg-gradient-to-r from-blue-200 via-purple-200 to-green-200 rounded-full transform -translate-y-1/2" />
+                                        
+                                        {phases.map((phase, index) => {
+                                            const Icon = phase.icon;
+                                            return (
+                                                <div
+                                                    key={phase.id}
+                                                    className="absolute top-1/2 transform -translate-y-1/2 -translate-x-1/2 cursor-pointer transition-all duration-300"
+                                                    style={{ left: `${(index / (phases.length - 1)) * 100}%` }}
+                                                    onClick={() => setSelectedPhase(phase.id)}
+                                                    onMouseEnter={() => setHoveredTask(phase.id)}
+                                                    onMouseLeave={() => setHoveredTask(null)}
+                                                >
+                                                    <div 
+                                                        className={`w-16 h-16 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 relative ${
+                                                            selectedPhase === phase.id ? 'scale-125' : hoveredTask === phase.id ? 'scale-110' : 'scale-100'
+                                                        }`}
+                                                        style={{ backgroundColor: getStatusColor(phase.status) }}
+                                                    >
+                                                        <Icon size={28} color="white" />
+                                                        {phase.progress > 0 && (
+                                                            <div className="absolute -bottom-1 -right-1 w-6 h-6 bg-white rounded-full flex items-center justify-center text-xs font-bold shadow">
+                                                                {phase.progress}%
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="mt-2 text-center">
+                                                        <div className={`text-xs font-semibold whitespace-nowrap ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                                                            {phase.dates.split(' - ')[0]}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div className="relative h-12 mt-16">
+                                        {phases.map((phase, index) => (
+                                            <div
+                                                key={phase.id}
+                                                className={`absolute top-0 h-12 rounded-lg cursor-pointer transition-all duration-300 ${
+                                                    selectedPhase === phase.id ? 'opacity-100 shadow-xl' : 'opacity-70'
+                                                }`}
+                                                style={{
+                                                    ...getPhasePosition(index),
+                                                    backgroundColor: phase.color
+                                                }}
+                                                onClick={() => setSelectedPhase(phase.id)}
+                                                onMouseEnter={() => setHoveredTask(phase.id)}
+                                                onMouseLeave={() => setHoveredTask(null)}
+                                            >
+                                                <div className="flex items-center justify-center h-full text-white font-bold text-sm px-2 text-center">
+                                                    {phase.duration}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Phase Details Cards */}
+                                <div className="grid grid-cols-1 gap-6">
+                                    {phases.map((phase) => {
+                                        const Icon = phase.icon;
+                                        const isSelected = selectedPhase === phase.id;
+                                        const isHovered = hoveredTask === phase.id;
+                                        
+                                        return (
+                                            <div
+                                                key={phase.id}
+                                                className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl shadow-lg transition-all duration-300 cursor-pointer overflow-hidden ${
+                                                    isSelected ? 'ring-4 ring-opacity-50 scale-[1.02]' : isHovered ? 'shadow-xl' : ''
+                                                }`}
+                                                style={{
+                                                    borderRight: `6px solid ${phase.color}`,
+                                                    ringColor: phase.color
+                                                }}
+                                                onClick={() => setSelectedPhase(phase.id)}
+                                            >
+                                                <div className="p-6">
+                                                    <div className="flex items-start justify-between mb-4 flex-wrap gap-4">
+                                                        <div className="flex items-center gap-4">
+                                                            <div
+                                                                className="w-14 h-14 rounded-xl flex items-center justify-center relative"
+                                                                style={{ backgroundColor: `${phase.color}20` }}
+                                                            >
+                                                                <Icon size={28} color={phase.color} />
+                                                            </div>
+                                                            <div>
+                                                                <h3 className={`text-2xl font-bold mb-1 ${darkMode ? 'text-white' : 'text-gray-800'}`}>
+                                                                    {phase.name}
+                                                                </h3>
+                                                                <div className={`flex items-center gap-3 text-sm ${darkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                                                    <span className="flex items-center gap-1">
+                                                                        <Calendar size={14} />
+                                                                        {phase.dates}
+                                                                    </span>
+                                                                    <span>•</span>
+                                                                    <span>{phase.duration}</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex flex-col items-end gap-2">
+                                                            <span 
+                                                                className="px-3 py-1 rounded-full text-xs font-bold text-white"
+                                                                style={{ backgroundColor: getStatusColor(phase.status) }}
+                                                            >
+                                                                {getStatusText(phase.status)}
+                                                            </span>
+                                                            <div className="flex items-center gap-2">
+                                                                <span className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                                                                    {phase.progress}% הושלם
+                                                                </span>
+                                                                <div className="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                                                                    <div 
+                                                                        className="h-full transition-all duration-500"
+                                                                        style={{ 
+                                                                            width: `${phase.progress}%`,
+                                                                            backgroundColor: phase.color 
+                                                                        }}
+                                                                    ></div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {(isSelected || isHovered) && (
+                                                        <div className="mt-4 space-y-4 animate-fadeIn">
+                                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                                <div className={`${darkMode ? 'bg-blue-900 bg-opacity-30' : 'bg-blue-50'} rounded-lg p-4`}>
+                                                                    <h4 className={`font-semibold mb-2 flex items-center gap-2 ${darkMode ? 'text-blue-300' : 'text-blue-800'}`}>
+                                                                        <Users size={16} />
+                                                                        משתתפים:
+                                                                    </h4>
+                                                                    <p className={`text-sm text-right leading-relaxed ${darkMode ? 'text-blue-200' : 'text-blue-700'}`}>
+                                                                        {phase.participants}
+                                                                    </p>
+                                                                    {phase.participantCount > 0 && (
+                                                                        <div className={`mt-2 text-2xl font-bold ${darkMode ? 'text-blue-300' : 'text-blue-600'}`}>
+                                                                            {phase.participantCount}
+                                                                        </div>
+                                                                    )}
+                                                                    {phase.schools && phase.schools.length > 0 && (
+                                                                        <div className={`mt-2 text-xs ${darkMode ? 'text-blue-200' : 'text-blue-600'}`}>
+                                                                            {phase.schools.join(', ')}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+
+                                                                <div className={`${darkMode ? 'bg-green-900 bg-opacity-30' : 'bg-green-50'} rounded-lg p-4`}>
+                                                                    <h4 className={`font-semibold mb-2 flex items-center gap-2 ${darkMode ? 'text-green-300' : 'text-green-800'}`}>
+                                                                        <Rocket size={16} />
+                                                                        תוצר:
+                                                                    </h4>
+                                                                    <p className={`text-sm text-right leading-relaxed ${darkMode ? 'text-green-200' : 'text-green-700'}`}>
+                                                                        {phase.outcome}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+
+                        {/* Footer */}
+                        <div className={`mt-8 text-center ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                            <p className="text-sm">
+                                האקתון עירוני - "אשדוד מובילה AI בחוכמה" | 13 במאי 2025
+                            </p>
+                            <p className="text-xs mt-2 flex items-center justify-center gap-2">
+                                <CheckCircle size={12} color="#10B981" />
+                                מערכת דינמית עם חיבור לGoogle Sheets
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<AshdodHackathonGanttV3 />);
+    </script>
+</body>
+</html>
